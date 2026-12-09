@@ -1,0 +1,41 @@
+# Blueprint de Render: crea la base y la API juntas.
+# Uso: en Render, "New > Blueprint", elegir este repositorio y confirmar.
+# Documentación: https://render.com/docs/blueprint-spec
+
+databases:
+  - name: ticketflow-db
+    plan: free
+    databaseName: ticketflow
+    user: ticketflow
+    postgresMajorVersion: "17"
+
+services:
+  - type: web
+    name: ticketflow-api
+    runtime: docker
+    plan: free
+    rootDir: TicketFlow              # el proyecto está en esta carpeta del repo
+    dockerfilePath: ./Dockerfile     # relativo a rootDir
+    healthCheckPath: /api/v1/health
+    autoDeploy: true                 # redeploy en cada push a la rama
+    envVars:
+      # Render la entrega como postgresql://...; la app la adapta a asyncpg sola.
+      - key: DATABASE_URL
+        fromDatabase:
+          name: ticketflow-db
+          property: connectionString
+      # Render genera un valor aleatorio de 256 bits la primera vez y lo conserva.
+      - key: JWT_SECRET
+        generateValue: true
+      - key: JWT_EXPIRE_MINUTES
+        value: "60"
+      # Plan free: no hay pre-deploy command, las migraciones corren al arrancar.
+      - key: RUN_MIGRATIONS
+        value: "true"
+      # 512 MB de memoria en el plan free: 2 workers alcanzan.
+      - key: WEB_CONCURRENCY
+        value: "2"
+      - key: STORAGE
+        value: postgres
+      - key: LOG_LEVEL
+        value: info

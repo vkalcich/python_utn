@@ -9,6 +9,7 @@ dependencies = [
     "gunicorn>=27.0.1",
     "pwdlib[argon2]>=0.4.2",
     "pydantic>=2.14.1",
+    "pydantic-settings>=2.16.1",
     "pyjwt>=2.15.1",
     "sqlalchemy[asyncio]>=2.1.8",
     "uvicorn-worker>=0.4.0",

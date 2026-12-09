@@ -17,7 +17,7 @@ Plataforma de creación de eventos y venta de entradas. Hecha con FastAPI, SQLAl
 
 | Servicio  | Imagen                 | Qué hace                                                                 | Puerto publicado |
 |-----------|------------------------|--------------------------------------------------------------------------|------------------|
-| `db`      | `postgres:17-alpine`   | Base de datos. Guarda los datos en el volumen `db-data`.                 | ninguno (solo red interna) |
+| `db`      | `postgres:17-alpine`   | Base de datos. Guarda los datos en el volumen `db-data`.                 | `127.0.0.1:5433` (`DB_PORT`), solo local |
 | `cache`   | `redis:7-alpine`       | Caché. Sin persistencia, máximo 128 MB, descarta lo menos usado (LRU).   | ninguno |
 | `migrate` | `ticketflow-api`       | Corre `alembic upgrade head` una vez y termina.                          | — |
 | `api`     | `ticketflow-api`       | La API: Gunicorn con workers Uvicorn.                                    | `8000` (`API_PORT`) |
@@ -73,12 +73,16 @@ Si falta `JWT_SECRET` o `POSTGRES_PASSWORD`, Compose no arranca y avisa qué var
 | `POSTGRES_USER` | `ticketflow` | Usuario de Postgres. |
 | `POSTGRES_PASSWORD` | **obligatoria** | Clave de Postgres. Evitar `@ : / ?`, porque va dentro de la URL de conexión. |
 | `POSTGRES_DB` | `ticketflow` | Nombre de la base. |
-| `JWT_SECRET` | **obligatoria** | Clave con la que se firman los tokens. Si cambia, todos los tokens emitidos dejan de valer. |
+| `DB_PORT` | `5433` | Puerto local para conectarse a la base con DBeaver o psql. Solo acepta conexiones desde la misma máquina. |
+| `JWT_SECRET` | **obligatoria** | Clave con la que se firman los tokens; mínimo 32 caracteres. Si cambia, todos los tokens emitidos dejan de valer. |
 | `JWT_EXPIRE_MINUTES` | `60` | Vida del token. |
 | `API_PORT` | `8000` | Puerto del host donde se publica la API. |
 | `WEB_CONCURRENCY` | `4` | Cantidad de workers de Gunicorn. |
 | `BANNER_MAX_BYTES` | `2097152` (2 MB) | Tamaño máximo de un banner. |
 | `LOG_LEVEL` | `info` | Nivel de log de Gunicorn. |
+| `RUN_MIGRATIONS` | `false` | Con `true`, el contenedor aplica las migraciones antes de arrancar. Se usa en Render; en Compose lo hace el servicio `migrate`. |
+| `DATABASE_URL` | la arma Compose | Solo se completa a mano para desarrollo local. Acepta `postgresql://` (formato de Render) y lo adapta a `postgresql+asyncpg://`. |
+| `STORAGE` | `postgres` | `memoria` guarda todo en memoria, sin base (para pruebas). |
 
 ### Decisiones de la imagen y el servidor
 
@@ -89,8 +93,15 @@ Si falta `JWT_SECRET` o `POSTGRES_PASSWORD`, Compose no arranca y avisa qué var
 - **Usuario sin privilegios.** El contenedor corre como el usuario `app` (uid 1000), no como root.
 - **Healthcheck.** La imagen consulta `/api/v1/health`, que también prueba la conexión a la base. Si la base se cae, la API pasa a `unhealthy`.
 - **Banners.** Se guardan en el volumen `banners`, así que sobreviven a reinicios y redeploys, y todos los workers ven los mismos archivos. Con varias máquinas habría que moverlos a un almacenamiento de objetos (S3 o similar), implementando otra versión de `BannerStorage`.
-- **Ningún puerto publicado para la base ni la caché.** Solo la API las alcanza, por la red interna de Compose.
+- **La base se publica solo en `127.0.0.1`**, para entrar con DBeaver o psql desde la misma máquina; desde la red no es accesible. La caché no publica ningún puerto. En un servidor de producción conviene quitar ese puerto.
 - **Redis** ya está levantado y su URL se le pasa a la API (`REDIS_URL`), pero **la API todavía no lo usa**. Queda listo para cuando se agregue la caché de búsquedas.
+
+### Configuración: cómo se valida
+
+Toda la configuración está en `config/settings.py`, en una clase de **pydantic-settings**:
+- Se lee de las variables de entorno y, si no están, del archivo `.env`. El entorno tiene prioridad, que es lo que usan Docker y Render.
+- **Se valida al arrancar (*fail fast*).** Si falta `JWT_SECRET`, si tiene menos de 32 caracteres o si falta `DATABASE_URL` con `STORAGE=postgres`, la aplicación no levanta y el error dice qué falta.
+- **No hay secretos con valores por defecto.** El secreto se guarda como `SecretStr`, así que no aparece en logs. Los errores de validación tampoco muestran los valores recibidos, porque la URL de la base contiene la contraseña.
 
 ### Producción: puntos a revisar
 - Poner un proxy inverso (Nginx, Traefik o el balanceador del proveedor) delante de la API, para terminar HTTPS. Los tokens JWT viajan en un header y no deben circular sin cifrar.
@@ -107,8 +118,10 @@ Requisitos: [uv](https://docs.astral.sh/uv/) y un Postgres accesible.
 cd TicketFlow
 uv sync                                   # instala dependencias, incluidas las de dev
 
-# Conexión a la base (default: postgresql+asyncpg://root:admin@localhost/ticketflow)
-export DATABASE_URL="postgresql+asyncpg://usuario:clave@localhost/ticketflow"
+# Configuración: la app lee el archivo .env (ver .env.example). Para correr local hacen falta:
+#   DATABASE_URL=postgresql+asyncpg://usuario:clave@localhost:5432/ticketflow
+#   JWT_SECRET=<al menos 32 caracteres>
+# Para usar el Postgres del compose: puerto 5433, usuario y clave de POSTGRES_* en .env.
 
 uv run alembic upgrade head               # crea o actualiza las tablas
 uv run fastapi dev main.py                # servidor con recarga automática en :8000
@@ -124,7 +137,36 @@ STORAGE=memoria uv run fastapi dev main.py
 
 ---
 
-## 3. Tests
+## 3. Despliegue en Render
+
+El archivo [`render.yaml`](../render.yaml), en la raíz del repositorio, es un *Blueprint*: declara la base Postgres y la API juntas.
+
+### Pasos
+1. Subir el repositorio a GitHub (Render no se conecta a servidores GitLab propios).
+2. En [dashboard.render.com](https://dashboard.render.com) ir a **New → Blueprint**, elegir el repositorio y confirmar. Render crea:
+   - **`ticketflow-db`**: Postgres 17, plan *free*.
+   - **`ticketflow-api`**: la imagen del `Dockerfile` de `TicketFlow/`, plan *free*.
+3. Esperar el primer deploy. La URL queda como `https://ticketflow-api-xxxx.onrender.com`, con la documentación en `/docs`.
+
+### Cómo se resuelve cada cosa
+| Tema | Solución |
+|---|---|
+| URL de la base | `fromDatabase` la conecta sola. Render la entrega como `postgresql://` y `config/settings.py` la adapta a asyncpg. |
+| Secreto JWT | `generateValue: true`: Render genera un valor aleatorio de 256 bits en el primer deploy y lo conserva en los siguientes. |
+| Migraciones | `RUN_MIGRATIONS=true`: el contenedor corre `alembic upgrade head` antes de Gunicorn, porque el plan *free* no tiene *pre-deploy command*. Si la migración falla, el deploy falla y sigue activa la versión anterior. |
+| Puerto | Render define `PORT` y `gunicorn.conf.py` lo lee. |
+| HTTPS | Lo pone Render; no hace falta Nginx. |
+| Health check | `/api/v1/health`, que también verifica la conexión a la base. |
+| Deploys | `autoDeploy: true`: cada push a la rama vuelve a desplegar. |
+
+### Limitaciones del plan *free* (verificarlas en render.com, cambian)
+- **La API se apaga** después de unos 15 minutos sin tráfico. La primera request siguiente tarda entre 30 y 60 segundos.
+- **El Postgres gratuito vence** a los 30 días.
+- **Los banners se pierden** en cada deploy o reinicio, porque el disco del contenedor es efímero. Para conservarlos hace falta un *Persistent Disk* (plan pago) o un almacenamiento externo (S3, Cloudinary), implementando otra versión de `BannerStorage`.
+
+---
+
+## 4. Tests
 
 ```bash
 uv run pytest            # todos los tests
@@ -137,7 +179,7 @@ uv run pytest tests/integration
 
 ---
 
-## 4. Uso rápido de la API
+## 5. Uso rápido de la API
 
 1. Registrarse: `POST /api/v1/usuarios/` con `nombre`, `apellido`, `email`, `password` y `rol` (`Organizador` o `Cliente`).
 2. Iniciar sesión: `POST /api/v1/auth/login` (formulario con `username` = email y `password`). Devuelve un `access_token`.

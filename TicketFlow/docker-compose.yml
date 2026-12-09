@@ -15,7 +15,10 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
-    # Sin puertos publicados: solo la API la ve, por la red interna del compose.
+    # Publicado solo en 127.0.0.1 (para DBeaver/psql desde esta máquina, no desde la red).
+    # 5433 porque el 5432 suele estar ocupado por otro Postgres local.
+    ports:
+      - "127.0.0.1:${DB_PORT:-5433}:5432"
 
   cache:
     image: redis:7-alpine

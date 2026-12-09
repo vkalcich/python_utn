@@ -2,7 +2,7 @@ from fastapi import FastAPI, Request, status
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from config.settings import BANNERS_DIR, BANNERS_URL
+from config.settings import BANNERS_URL, settings
 from controller import AuthController, EventoController, HealthController, UsuarioController, VentaController
 from exceptions.DomainException import (
     ArchivoDemasiadoGrandeException,
@@ -36,8 +36,8 @@ app.include_router(EventoController.router)
 app.include_router(VentaController.router)
 
 # Imágenes de los banners
-BANNERS_DIR.mkdir(parents=True, exist_ok=True)
-app.mount(BANNERS_URL, StaticFiles(directory=BANNERS_DIR), name="banners")
+settings.bannersDir.mkdir(parents=True, exist_ok=True)
+app.mount(BANNERS_URL, StaticFiles(directory=settings.bannersDir), name="banners")
 
 # Traducción de excepciones de negocio a códigos HTTP
 _STATUS_POR_EXCEPCION = {

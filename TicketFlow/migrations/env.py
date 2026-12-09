@@ -23,7 +23,10 @@ if config.config_file_name is not None:
 from config.database import DATABASE_URL, Base
 import models  # noqa: F401  registra todos los modelos en Base.metadata
 
-config.set_main_option("sqlalchemy.url", DATABASE_URL)
+if not DATABASE_URL:
+    raise RuntimeError("Las migraciones necesitan DATABASE_URL (en el entorno o en .env)")
+# configparser interpreta '%': se escapa por si la contraseña lo contiene
+config.set_main_option("sqlalchemy.url", DATABASE_URL.replace("%", "%%"))
 target_metadata = Base.metadata
 
 # other values from the config, defined by the needs of env.py,

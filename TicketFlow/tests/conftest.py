@@ -1,3 +1,11 @@
+import os
+
+# La configuración se valida al importar la app: los tests usan valores propios,
+# independientes del .env y del entorno de quien los corre. Va antes de cualquier import de la app.
+os.environ["STORAGE"] = "memoria"
+os.environ["JWT_SECRET"] = "secreto-solo-para-tests-no-usar-en-produccion-0123456789"
+os.environ.pop("DATABASE_URL", None)
+
 from datetime import datetime, timedelta
 
 import pytest

@@ -3,7 +3,7 @@ from typing import Annotated
 from fastapi import APIRouter, File, Query, UploadFile, status
 
 from config.dependencies import OrganizadorDep, eventoServiceDep, ventaServiceDep
-from config.settings import BANNER_MAX_BYTES
+from config.settings import settings
 from dto.BusquedaDTO import BusquedaEventosDto, PaginaDto
 from dto.EventoDTO import EventoCreateDto, EventoResponseDto, EventoUpdateDto
 from dto.SectorDTO import SectorCreateDto, SectorResponseDto, SectorUpdateDto
@@ -68,13 +68,13 @@ async def eliminarEvento(eventoId: int, eventoService: eventoServiceDep, organiz
 @router.put(
     "/{eventoId}/banner",
     summary="Subir o reemplazar el banner",
-    description=f"Formatos: JPG, PNG o WEBP. Tamaño máximo: {BANNER_MAX_BYTES // (1024 * 1024)} MB.",
+    description=f"Formatos: JPG, PNG o WEBP. Tamaño máximo: {settings.bannerMaxBytes // (1024 * 1024)} MB.",
 )
 async def subirBanner(eventoId: int, archivo: Annotated[UploadFile, File()],
                       eventoService: eventoServiceDep, organizador: OrganizadorDep) -> EventoResponseDto:
     # Se lee como máximo un byte más del límite: alcanza para saber si se pasó
     # sin cargar en memoria un archivo enorme.
-    contenido = await archivo.read(BANNER_MAX_BYTES + 1)
+    contenido = await archivo.read(settings.bannerMaxBytes + 1)
     evento = await eventoService.subirBanner(eventoId, contenido, archivo.content_type, organizador)
     return EventoMapper.toResponseDto(evento)
 

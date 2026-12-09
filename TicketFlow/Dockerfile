@@ -37,5 +37,8 @@ EXPOSE 8000
 HEALTHCHECK --interval=15s --timeout=5s --start-period=20s --retries=3 \
     CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=4).status == 200 else 1)"
 
-# Gunicorn administra los procesos; cada worker corre Uvicorn (ASGI)
-CMD ["gunicorn", "main:app", "-c", "gunicorn.conf.py"]
+# Gunicorn administra los procesos; cada worker corre Uvicorn (ASGI).
+# Con RUN_MIGRATIONS=true aplica las migraciones antes de arrancar (Render, plan free:
+# no tiene pre-deploy). En docker compose no hace falta: lo hace el servicio "migrate".
+# Si la migración falla, el contenedor no arranca.
+CMD ["sh", "-c", "if [ \"$RUN_MIGRATIONS\" = \"true\" ]; then alembic upgrade head || exit 1; fi; exec gunicorn main:app -c gunicorn.conf.py"]

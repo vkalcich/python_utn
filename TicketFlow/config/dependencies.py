@@ -6,9 +6,7 @@ from fastapi.security import OAuth2PasswordBearer
 from config.InMemoryUnitOfWork import InMemoryUnitOfWork
 from config.SqlAlchemyUnitOfWork import SqlAlchemyUnitOfWork
 from config.database import async_session_maker
-from config.settings import (
-    BANNER_MAX_BYTES, BANNERS_DIR, JWT_ALGORITHM, JWT_EXPIRE_MINUTES, JWT_SECRET, STORAGE,
-)
+from config.settings import JWT_ALGORITHM, settings
 from config.uow import AbstractUnitOfWork
 from entities.Usuario import Usuario
 from exceptions.DomainException import NoAutenticadoException, PermisoException
@@ -24,9 +22,9 @@ from storage.BannerStorage import BannerStorage, LocalBannerStorage
 
 # Singletons de la aplicación
 _memoryStore = MemoryStore()  # solo se usa en modo memoria
-_bannerStorage = LocalBannerStorage(BANNERS_DIR)
+_bannerStorage = LocalBannerStorage(settings.bannersDir)
 _hasher = PasswordHasher()
-_tokenService = TokenService(JWT_SECRET, JWT_ALGORITHM, JWT_EXPIRE_MINUTES)
+_tokenService = TokenService(settings.jwtSecret.get_secret_value(), JWT_ALGORITHM, settings.jwtExpireMinutes)
 
 # Lee el header "Authorization: Bearer <token>". auto_error=False para responder con nuestro propio 401.
 _oauth2 = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login", auto_error=False)
@@ -35,7 +33,7 @@ _oauth2 = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login", auto_error=False)
 # ---------- infraestructura ----------
 
 def get_uow() -> AbstractUnitOfWork:
-    if STORAGE == "memoria":
+    if settings.storage == "memoria":
         return InMemoryUnitOfWork(_memoryStore)
     return SqlAlchemyUnitOfWork(async_session_maker)
 
@@ -55,7 +53,7 @@ BannerStorageDep = Annotated[BannerStorage, Depends(get_banner_storage)]
 # ---------- servicios ----------
 
 def getEventoService(uow: UowDep, bannerStorage: BannerStorageDep) -> EventoService:
-    return EventoService(uow, bannerStorage, BANNER_MAX_BYTES)
+    return EventoService(uow, bannerStorage, settings.bannerMaxBytes)
 
 
 def getUsuarioService(uow: UowDep) -> UsuarioService:
@@ -67,7 +65,7 @@ def getVentaService(uow: UowDep) -> VentaService:
 
 
 def getHealthService(uow: UowDep) -> HealthService:
-    return HealthService(uow, STORAGE)
+    return HealthService(uow, settings.storage)
 
 
 def getAuthService(uow: UowDep, tokenService: Annotated[TokenService, Depends(get_token_service)]) -> AuthService:

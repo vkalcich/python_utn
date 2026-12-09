@@ -1,18 +1,13 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, status
 
-from dto.VentaDTO import VentaDto
-from service.VentaService import VentaService
+from config.dependencies import ClienteDep, ventaServiceDep
+from dto.VentaDTO import VentaDto, VentaResponseDto
+from mappers.VentaMapper import VentaMapper
 
-router = APIRouter(prefix="/api/v1")
+router = APIRouter(prefix="/api/v1/ventas", tags=["Ventas"])
 
-def setVentaService():
-    return VentaService()
 
-@router.post("/ventas")
-async def ventas(
-    ventaDto: VentaDto,
-    ventaService: VentaService = Depends(setVentaService)
-    ):
-    print("ventaController")
-    ventaService.vender(ventaDto)
-    return {"message": "Entradas"}
+@router.post("/", status_code=status.HTTP_201_CREATED, summary="Comprar entradas (cliente)")
+async def comprarEntradas(ventaDto: VentaDto, cliente: ClienteDep, ventaService: ventaServiceDep) -> VentaResponseDto:
+    venta = await ventaService.vender(ventaDto, cliente)
+    return VentaMapper.toResponseDto(venta)

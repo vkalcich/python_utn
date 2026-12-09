@@ -1,0 +1,9 @@
+from typing import Protocol
+
+from entities.Venta import Venta
+
+
+class VentaRepository(Protocol):
+    async def save(self, venta: Venta) -> Venta: ...
+    async def findByUsuario(self, usuarioId: int) -> list[Venta]: ...
+    async def findByEvento(self, eventoId: int) -> list[Venta]: ...
